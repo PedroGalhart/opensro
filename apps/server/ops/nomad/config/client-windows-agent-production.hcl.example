@@ -1,0 +1,49 @@
+# ===========================================================================
+#
+# client-windows-agent-production.hcl.example - a Windows Agent client
+#
+# A Nomad client on a Windows host that runs the Agent job (accounts,
+# login, shard directory) apart from the GameWorld hosts. Replace the
+# addresses and paths; servers, ACLs and TLS between agents are the
+# cluster's own.
+#
+# ===========================================================================
+
+name       = "opensro-agent-1"
+datacenter = "dc1"
+data_dir   = "C:\\opensro\\nomad"
+
+client {
+  enabled = true
+  servers = ["10.0.0.10:4647"]
+
+  host_network "game-private" {
+    cidr = "10.0.0.0/24"
+  }
+
+  meta {
+    role = "agent"
+  }
+}
+
+acl {
+  enabled = true
+}
+
+plugin "raw_exec" {
+  config {
+    enabled = true
+
+    # raw_exec tasks inherit this agent's environment; scrub the
+    # control-plane and cloud credentials it may hold.
+    denied_envvars = [
+      "NOMAD_TOKEN",
+      "CONSUL_*",
+      "VAULT_*",
+      "AWS_*",
+      "AZURE_*",
+      "ARM_*",
+      "GOOGLE_*",
+    ]
+  }
+}

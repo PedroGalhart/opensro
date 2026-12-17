@@ -1,0 +1,52 @@
+# ===========================================================================
+#
+# client-windows-production.hcl.example - a Windows GameWorld client
+#
+# A Nomad client on a Windows host that runs GameWorld jobs and joins
+# servers elsewhere. The job ports bind to the host network named here,
+# which sro-nomad deploy takes as -host-network. Replace the addresses and
+# paths; servers, ACLs and TLS between agents are the cluster's own.
+#
+# A Linux host that runs everything is in
+# server-linux-production.hcl.example.
+#
+# ===========================================================================
+
+name       = "opensro-game-1"
+datacenter = "dc1"
+data_dir   = "C:\\opensro\\nomad"
+
+client {
+  enabled = true
+  servers = ["10.0.0.10:4647"]
+
+  host_network "game-private" {
+    cidr = "10.0.0.0/24"
+  }
+
+  meta {
+    role = "gameworld"
+  }
+}
+
+acl {
+  enabled = true
+}
+
+plugin "raw_exec" {
+  config {
+    enabled = true
+
+    # raw_exec tasks inherit this agent's environment; scrub the
+    # control-plane and cloud credentials it may hold.
+    denied_envvars = [
+      "NOMAD_TOKEN",
+      "CONSUL_*",
+      "VAULT_*",
+      "AWS_*",
+      "AZURE_*",
+      "ARM_*",
+      "GOOGLE_*",
+    ]
+  }
+}
