@@ -1,0 +1,38 @@
+# ===========================================================================
+#
+# nomad.service - the single-host Nomad agent, as the game's service user
+#
+# raw_exec runs every task as the Nomad process's user, so Nomad runs as
+# the unprivileged account that owns the checkout and its .state; the game
+# never runs as root. Install to /etc/systemd/system/nomad.service.
+#
+#   useradd --system --create-home --home-dir /srv/opensro opensro
+#   install -d -o opensro -g opensro /var/lib/opensro/nomad
+#   systemctl daemon-reload && systemctl enable --now nomad
+#
+# ===========================================================================
+
+[Unit]
+Description=Nomad (OpenSRO)
+Documentation=https://developer.hashicorp.com/nomad/docs
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=opensro
+Group=opensro
+ExecStart=/usr/local/bin/nomad agent -config=/etc/nomad.d
+ExecReload=/bin/kill -HUP $MAINPID
+KillMode=process
+KillSignal=SIGINT
+Restart=on-failure
+RestartSec=5
+LimitNOFILE=65536
+TasksMax=infinity
+# The tasks write only below the service account's home and Nomad's data.
+ProtectSystem=full
+PrivateTmp=true
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

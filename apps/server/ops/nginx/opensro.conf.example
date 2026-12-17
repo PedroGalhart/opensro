@@ -1,0 +1,105 @@
+# ===========================================================================
+#
+# opensro.conf.example - the TLS edge for one host
+#
+# Serves the browser release that sro-nomad publish-client materialized
+# under /var/www/opensro (client -> current release, previous -> the one
+# before it), proxies /api/ to the Agent and each shard's transport route
+# to its GameWorld, all on loopback (apps/client-next/docs/HOSTING.md).
+# WebGPU needs a secure context, so the page is HTTPS only.
+#
+# Replace game.example.com, then:
+#   certbot certonly --nginx -d game.example.com
+#   cp opensro.conf.example /etc/nginx/sites-available/opensro.conf
+#   ln -s ../sites-available/opensro.conf /etc/nginx/sites-enabled/
+#   nginx -t && systemctl reload nginx
+#
+# One location per enabled shard in apps/server/config/shards.json, whose
+# publicTransportUrl is "/shards/<id>". WebTransport cannot pass a TCP
+# proxy: players use the WebSocket fallback through this edge.
+#
+# ===========================================================================
+
+map $http_upgrade $connection_upgrade {
+  default upgrade
+  ""      close;
+}
+
+server {
+  listen 80;
+  listen [::]:80;
+  server_name game.example.com;
+  return 301 https://$host$request_uri;
+}
+
+server {
+  listen 443 ssl;
+  listen [::]:443 ssl;
+  http2 on;
+  server_name game.example.com;
+
+  ssl_certificate     /etc/letsencrypt/live/game.example.com/fullchain.pem;
+  ssl_certificate_key /etc/letsencrypt/live/game.example.com/privkey.pem;
+
+  add_header Strict-Transport-Security "max-age=31536000" always;
+
+  root /var/www/opensro/client;
+
+  # publish-client writes a .gz sidecar beside every compressible route.
+  gzip_static on;
+
+  location = / {
+    return 302 /play;
+  }
+
+  location = /play {
+    add_header Cache-Control "no-cache";
+    try_files /index.html =404;
+  }
+
+  # Hashed bundles and packs never change under one name.
+  location ~ "[-/][a-fA-F0-9_-]{8,}\.(js|css|bin|gz)$" {
+    add_header Cache-Control "public, max-age=31536000, immutable";
+    try_files $uri @previous;
+  }
+
+  # Manifests, the index and every other route revalidate.
+  location / {
+    add_header Cache-Control "no-cache";
+    try_files $uri @previous;
+  }
+
+  # A tab opened before the last publish still finds its files.
+  location @previous {
+    root /var/www/opensro/previous;
+    try_files $uri =404;
+  }
+
+  # The Agent, prefix stripped; the development routes never leave the host.
+  location ~ ^/api/(development|debug)(/|$) {
+    return 404;
+  }
+
+  location /api/ {
+    proxy_pass http://127.0.0.1:8787/;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    add_header Cache-Control "no-store" always;
+    client_max_body_size 16m;
+  }
+
+  # Shard global-official (transportUrl http://127.0.0.1:8788).
+  location /shards/global-official/transport/ {
+    proxy_pass http://127.0.0.1:8788/transport/;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection $connection_upgrade;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_read_timeout 1h;
+    proxy_send_timeout 1h;
+  }
+}

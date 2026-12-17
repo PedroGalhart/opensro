@@ -1,0 +1,71 @@
+# ===========================================================================
+#
+# server-linux-production.hcl.example - one Linux host runs everything
+#
+# A single machine that is the Nomad server and client, runs the Agent and
+# every GameWorld on loopback, and sits behind a TLS edge (nginx) on the
+# same machine. Copy to /etc/nomad.d/nomad.hcl and adjust the paths.
+#
+# Run Nomad as the service account that owns the checkout and its .state
+# (ops/systemd/nomad.service): raw_exec tasks run as the Nomad process's
+# user, so the game never runs as root.
+#
+# The issuer below is what sro-nomad deploy takes as -identity-issuer; the
+# Agent verifies GameWorld workload tokens against its JWKS.
+#
+# ===========================================================================
+
+name       = "opensro-1"
+datacenter = "dc1"
+data_dir   = "/var/lib/opensro/nomad"
+bind_addr  = "127.0.0.1"
+
+# The HTTP API stays on loopback; operate it over SSH.
+addresses {
+  http = "127.0.0.1"
+  rpc  = "127.0.0.1"
+  serf = "127.0.0.1"
+}
+
+server {
+  enabled          = true
+  bootstrap_expect = 1
+  oidc_issuer      = "http://127.0.0.1:4646"
+}
+
+client {
+  enabled = true
+
+  # The job ports bind here (sro-nomad deploy -host-network loopback).
+  host_network "loopback" {
+    cidr = "127.0.0.1/32"
+  }
+}
+
+# sro-nomad deploy refuses the shared namespace and credential-free
+# deploys outside the development agent: ACLs on, namespace "sro", and a
+# short-lived client token with policy sro-deployer (ops/README.md).
+acl {
+  enabled = true
+}
+
+plugin "raw_exec" {
+  config {
+    enabled = true
+
+    # Never hand the Nomad process's own credentials to a task.
+    denied_envvars = [
+      "NOMAD_TOKEN",
+      "CONSUL_*",
+      "VAULT_*",
+      "AWS_*",
+      "AZURE_*",
+      "ARM_*",
+      "GOOGLE_*",
+    ]
+  }
+}
+
+telemetry {
+  disable_hostname = true
+}
